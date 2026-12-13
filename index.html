@@ -1075,6 +1075,7 @@ const NAV = [
   ['estadisticas', '📊', 'Estadísticas'],
   ['formularios', '📄', 'Formularios'],
   ['listado', '📇', 'Listado'],
+  ['contabilidad', '📒', 'Contabilidad'],
   ['ajustes', '⚙️', 'Ajustes y copia'],
 ];
 const NAV_MOVIL = ['inicio', 'informes', 'asistencia', 'formularios', 'mas'];
@@ -1170,6 +1171,8 @@ VISTAS.inicio = () => {
     if (dias >= -3 && dias <= 60) avisos.push(['', '🧳', `Visita del superintendente de circuito ${dias > 0 ? `en ${dias} días` : dias === 0 ? 'hoy' : 'esta semana'}`,
       `${fmtFechaLarga(cg.fechaVisitaCircuito)}. Prepara las tarjetas S-21, el S-88 y el listado de publicadores.`, '#listado']);
   }
+  const pendCont = tareasCont(c).filter(t => !revisionCont(c).hechas[t[0]]).length;
+  if (pendCont) avisos.push(['', '📒', `Contabilidad de ${nombreMes(c)}: ${pendCont} ${pendCont === 1 ? 'tarea pendiente' : 'tareas pendientes'}`, 'Extracto, S-26, cuota de mantenimiento y remesa (antes del día 6).', '#contabilidad']);
   if (!s1 || !s1.fechaEnvio) avisos.push(['', '📤', `S-1 de ${nombreMes(c)} sin marcar como enviado`, 'Cuando estén todos los informes, revísalo y envíalo por JW Hub.', '#formularios']);
   const diasCopia = AJ.ultimaCopia ? Math.floor((hoy - new Date(AJ.ultimaCopia)) / 864e5) : null;
   if (diasCopia === null || diasCopia >= 7) avisos.push(['rojo', '💾', diasCopia === null ? 'Aún no has hecho ninguna copia de seguridad desde esta página' : `Última copia de seguridad hace ${diasCopia} días`,
@@ -1734,6 +1737,141 @@ function importarCopia() {
 }
 
 // ============================================================
+// CONTABILIDAD (supervisión del secretario, S-27b)
+// Los registros contables se guardan solo en papel (Apéndice F):
+// aquí se guarda qué se ha revisado, nunca los importes.
+// ============================================================
+const CLAVE_CONT = 'secretario-web-contabilidad';
+const CONT = { mes: null, pestana: 'tareas', importes: {}, d: { cuota: '96', saldoMaximo: '', meses: {} } };
+try { Object.assign(CONT.d, JSON.parse(localStorage.getItem(CLAVE_CONT) || '{}')); } catch (e) { }
+const guardarCont = () => { try { localStorage.setItem(CLAVE_CONT, JSON.stringify(CONT.d)); toast('✓ Guardado'); } catch (e) { alert('⚠️ No se ha podido guardar.'); } };
+const revisionCont = c => CONT.d.meses[c] || { hechas: {} };
+
+function tareasCont(c) {
+  const t = [
+    ['extracto', '🏦', 'Revisar el extracto y poner mis iniciales', 'Se entrega sin abrir (si es electrónico, lo descargo y lo imprimo). Después se lo doy al siervo de cuentas para la conciliación. Párr. 5.'],
+    ['sucursal', '✉️', 'Revisar la correspondencia de la sucursal', 'Acuse de recibo de donación y extracto de cargos. Después se entrega al siervo de cuentas. Párr. 46.'],
+    ['remesa', '📤', 'Remesa a la sucursal (TO-62) revisada y enviada', 'A más tardar el día 6. Debe ser la última transacción del mes en la S-26. Párr. 26 y 27.'],
+    ['cuota', '🛠️', `Cuota de mantenimiento pagada: ${CONT.d.cuota} €`, 'Comprobar que aparece en el extracto y en la S-26 con el código G.'],
+    ['gastos', '🧾', 'Facturas y pagos en regla', 'Aprobados con iniciales del coordinador; paga otro hermano autorizado y anota iniciales, fecha y referencia. Párr. 20 y 29.'],
+    ['s24', '🗂️', 'Guardar los S-24 originales de las donaciones', 'Los conservo para la auditoría trimestral. Párr. 12.'],
+    ['cuadre', '🧮', 'La hoja de cuentas (S-26) cuadra', 'Usar la pestaña «Cuadre». Párr. 36 a 38.'],
+    ['s30', '📋', 'Revisar y firmar el informe mensual (S-30)', 'Después, una copia al coordinador para que se lea el anuncio a la congregación. Párr. 45.'],
+    ['archivo', '📁', 'Carpeta del mes completa (en papel)', 'S-26, S-24, justificantes, TO-62, correspondencia, S-30 y extracto. Párr. 50.'],
+    ['ancianos', '👥', 'Informar al cuerpo de ancianos', 'Asuntos económicos que necesiten atención (discrepancias, falta de fondos, saldo alejado del máximo).'],
+  ];
+  if ([11, 2, 5, 8].includes(mesDe(c))) t.push(['auditoria', '🔎', 'Fin de trimestre: que se haga la auditoría', 'La hace el coordinador o quien él designe, nunca el secretario ni el siervo de cuentas. Entregar al auditor las copias de los S-24. Párr. 53 a 55.']);
+  if (mesDe(c) === 8) t.push(['anual', '📅', 'Revisión anual', 'Saldo máximo, resolución de donación mensual y lista de hermanos autorizados a pagar. Párr. 4, 8 y 22.']);
+  return t;
+}
+
+/** Céntimos (entero) a partir de «1.234,56», «1234.56» o «96 €»; null si no es un importe. */
+function leerImporte(texto) {
+  let s = String(texto ?? '').replace(/[€\s]/g, '').replace(/−/g, '-');
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  return /^-?\d+(\.\d+)?$/.test(s) ? Math.round(Number(s) * 100) : null;
+}
+const euros = c => (c / 100).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' }) + ' €';
+
+const GRUPOS_CUADRE = [
+  ['Hoja de cuentas del mes anterior', [['finalMesAnterior', 'Cuenta principal · Saldo final del MES ANTERIOR']]],
+  ['S-26, página 2 · Resumen', [['recibidoAnterior', 'Recibido · Saldo anterior'], ['recibidoEntrada', 'Recibido · Entrada'], ['recibidoSalida', 'Recibido · Salida'],
+    ['cuentaAnterior', 'Cuenta principal · Saldo anterior'], ['cuentaEntrada', 'Cuenta principal · Entrada'], ['cuentaSalida', 'Cuenta principal · Salida'], ['cuentaFinal', 'Cuenta principal · Saldo final']]],
+  ['Conciliación con el banco', [['extracto', 'Saldo final según el extracto del banco'], ['noIngresado', '+ Ingresos que aún no salen en el extracto'], ['noCargado', '− Pagos que aún no salen en el extracto'], ['conciliado', 'Saldo bancario conciliado']]],
+  ['Informe mensual S-30', [['s30Inicio', '[a] Fondos al comienzo del mes'], ['s30Final', '[i] Fondos al final del mes'], ['s30Disponible', '[k] Fondos disponibles al final del mes']]],
+];
+
+function calcularCuadre(datos, saldoMaximo) {
+  const v = k => leerImporte(datos[k]);
+  const r = [];
+  const comparar = (titulo, esperado, escrito) => {
+    if (esperado === null || escrito === null) r.push(['falta', `${titulo}: faltan datos`]);
+    else if (esperado === escrito) r.push(['bien', titulo]);
+    else r.push(['mal', `${titulo}: debería ser ${euros(esperado)} y pone ${euros(escrito)} (diferencia ${euros(escrito - esperado)})`]);
+  };
+  const suma = (a, e, s) => [v(a), v(e), v(s)].includes(null) ? null : v(a) + v(e) - v(s);
+  comparar('El saldo anterior es el saldo final del mes pasado (párr. 32)', v('finalMesAnterior'), v('cuentaAnterior'));
+  const recibido = suma('recibidoAnterior', 'recibidoEntrada', 'recibidoSalida');
+  comparar('«Recibido» queda a cero: todo lo recogido está ingresado (párr. 37)', recibido === null ? null : 0, recibido);
+  comparar('Saldo anterior + entradas − salidas = saldo final (párr. 36)', suma('cuentaAnterior', 'cuentaEntrada', 'cuentaSalida'), v('cuentaFinal'));
+  comparar('El saldo conciliado sale del extracto (párr. 38)', v('extracto') === null ? null : v('extracto') + (v('noIngresado') ?? 0) - (v('noCargado') ?? 0), v('conciliado'));
+  comparar('El saldo conciliado es igual al saldo final de la S-26 (párr. 38)', v('cuentaFinal'), v('conciliado'));
+  comparar('S-30: [a] es el saldo final del mes pasado (párr. 40)', v('finalMesAnterior'), v('s30Inicio'));
+  comparar('S-30: [i] es igual al total de fondos de la S-26 (párr. 44)', v('cuentaFinal'), v('s30Final'));
+  const max = leerImporte(saldoMaximo), k = v('s30Disponible');
+  if (max > 0 && k !== null) {
+    if (k > max) r.push(['aviso', `Los fondos disponibles superan el saldo máximo en ${euros(k - max)}. Si se repite varios meses, donar el sobrante (párr. 9 y 24).`]);
+    else if (k < max / 2) r.push(['aviso', 'Los fondos disponibles están muy por debajo del saldo máximo. Si se repite, hablarlo con los ancianos (párr. 9).']);
+  }
+  return r;
+}
+
+function resultadoCuadreHTML() {
+  const r = calcularCuadre(CONT.importes, CONT.d.saldoMaximo);
+  const mal = r.some(x => x[0] === 'mal'), falta = r.some(x => x[0] === 'falta');
+  const em = { bien: '✅', mal: '❌', aviso: '⚠️', falta: '⬜️' };
+  return `<h2>Resultado</h2>${r.map(([e, t]) => `<p style="margin:6px 0;${e === 'mal' ? 'color:var(--rojo)' : ''}">${em[e]} ${esc(t)}</p>`).join('')}
+    ${mal ? '<p><b>Revisarlo con el coordinador y el siervo de cuentas (párr. 49).</b></p>' : ''}
+    <div class="acciones"><button class="btn" data-cont="guardar-cuadre" data-ok="${mal ? '' : '1'}" ${falta && !mal ? 'disabled' : ''}>Guardar el resultado (sin importes)</button><button class="btn gris" data-cont="borrar-cifras">Borrar las cifras</button></div>`;
+}
+
+VISTAS.contabilidad = () => {
+  if (!CONT.mes) CONT.mes = mesAnterior();
+  const c = CONT.mes, rev = revisionCont(c), tareas = tareasCont(c);
+  const hechas = tareas.filter(t => rev.hechas[t[0]]).length;
+  let cuerpo;
+  if (CONT.pestana === 'tareas') {
+    cuerpo = `<div class="tarjeta"><b>${hechas === tareas.length ? '🎉 Mes revisado' : `${hechas} de ${tareas.length} hechas`}</b><div class="barra ${hechas === tareas.length ? '' : 'naranja'}"><i style="width:${Math.round(hechas / tareas.length * 100)}%"></i></div></div>
+    <div class="tarjeta"><h2>Tareas del secretario</h2>${tareas.map(([id, em, t, d]) => `<label style="display:flex;gap:12px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--linea);cursor:pointer"><input type="checkbox" data-tarea="${id}" ${rev.hechas[id] ? 'checked' : ''}><span><b>${em} ${esc(t)}</b><br><span class="suave peq">${esc(d)}</span>${rev.hechas[id] ? `<br><span class="peq" style="color:var(--verde)">Hecho el ${fmtFecha(rev.hechas[id])}</span>` : ''}</span></label>`).join('')}</div>
+    <div class="tarjeta"><h2>Ajustes</h2><div class="form">
+      <label class="campo"><span>Cuota de mantenimiento (€)</span><input type="text" inputmode="decimal" data-ajcont="cuota" value="${esc(CONT.d.cuota)}"></label>
+      <label class="campo"><span>Saldo máximo aprobado (€)</span><input type="text" inputmode="decimal" data-ajcont="saldoMaximo" value="${esc(CONT.d.saldoMaximo)}"></label></div></div>`;
+  } else if (CONT.pestana === 'cuadre') {
+    cuerpo = `<div class="aviso"><span class="emoji">🔒</span><div><span class="peq">Copia las cifras de los papeles. No se guardan: al cambiar de mes o cerrar se borran. Solo se guarda si cuadró o no.</span>${rev.fechaCuadre ? `<b>${rev.cuadreCorrecto ? '✅ Cuadraba' : '❌ Había diferencias'} (comprobado el ${fmtFecha(rev.fechaCuadre)})</b>` : ''}</div></div>
+    ${GRUPOS_CUADRE.map(([g, campos]) => `<div class="tarjeta"><h2>${g}</h2><div class="form">${campos.map(([k, t]) => `<label class="campo"><span>${esc(t)}</span><input type="text" inputmode="decimal" placeholder="0,00" autocomplete="off" data-importe="${k}" value="${esc(CONT.importes[k] || '')}"></label>`).join('')}</div></div>`).join('')}
+    <div class="tarjeta" id="resultado-cuadre">${resultadoCuadreHTML()}</div>`;
+  } else {
+    cuerpo = `<div class="tarjeta"><h2>Mi responsabilidad</h2><p>Soy el principal responsable de que se sigan las instrucciones y los registros sean exactos. Superviso al siervo de cuentas, reviso y firmo sus formularios, repaso los extractos e informo a los ancianos.</p></div>
+    <div class="tarjeta"><h2>Cuándo avisarme enseguida</h2>${['Una diferencia en la conciliación (párr. 38)', 'No hay fondos para pagar los gastos (párr. 31)', 'Una diferencia con el acuse o extracto de la sucursal: avisar al Departamento de Contabilidad (párr. 47)', 'Donación en efectivo de más de 9.999 €: avisar a la sucursal (Apéndice C)', 'Sospecha de robo o fraude: dos hermanos investigan y se llena el TO-5 (párr. 49)'].map(t => `<p style="margin:6px 0">❗️ ${t}</p>`).join('')}</div>
+    <div class="tarjeta"><h2>Archivo</h2><p>Los registros contables se conservan solo en papel. El histórico se guarda once años (Apéndice F).</p></div>`;
+  }
+  return `<div class="cabecera"><div><h1>📒 Contabilidad</h1><p class="sub">Supervisión del secretario</p></div><div class="selector"><button data-cont="mes" data-paso="-1" aria-label="Mes anterior">◀</button><span>${cap(nombreMes(c))}</span><button data-cont="mes" data-paso="1" aria-label="Mes siguiente">▶</button></div></div>
+  <div class="segmentos">${[['tareas', '✅ Tareas'], ['cuadre', '🧮 Cuadre'], ['ayuda', '📖 Ayuda']].map(([k, t]) => `<button class="${CONT.pestana === k ? 'activo' : ''}" data-cont="pestana" data-valor="${k}">${t}</button>`).join('')}</div>${cuerpo}`;
+};
+
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-cont]'); if (!b) return;
+  const a = b.dataset.cont;
+  if (a === 'mes') { CONT.mes = sumarMeses(CONT.mes, +b.dataset.paso); CONT.importes = {}; }
+  else if (a === 'pestana') CONT.pestana = b.dataset.valor;
+  else if (a === 'borrar-cifras') CONT.importes = {};
+  else if (a === 'guardar-cuadre') {
+    const rev = revisionCont(CONT.mes);
+    rev.cuadreCorrecto = !!b.dataset.ok; rev.fechaCuadre = ahoraISO();
+    if (b.dataset.ok) rev.hechas.cuadre = ahoraISO(); else delete rev.hechas.cuadre;
+    CONT.d.meses[CONT.mes] = rev; CONT.importes = {}; guardarCont();
+  }
+  render();
+});
+document.addEventListener('change', ev => {
+  const el = ev.target;
+  if (el.dataset.tarea) {
+    const rev = revisionCont(CONT.mes);
+    if (el.checked) rev.hechas[el.dataset.tarea] = ahoraISO(); else delete rev.hechas[el.dataset.tarea];
+    CONT.d.meses[CONT.mes] = rev; guardarCont(); render();
+  }
+  if (el.dataset.ajcont) { CONT.d[el.dataset.ajcont] = el.value.trim(); guardarCont(); render(); }
+});
+document.addEventListener('input', ev => {
+  const k = ev.target.dataset.importe; if (!k) return;
+  CONT.importes[k] = ev.target.value;
+  $('#resultado-cuadre').innerHTML = resultadoCuadreHTML();
+});
+// Al salir de la sección se olvidan las cifras
+window.addEventListener('hashchange', () => { if (ruta().v !== 'contabilidad') CONT.importes = {}; });
+
+// ============================================================
 // Eventos (delegados)
 // ============================================================
 function moverMes(prop, paso) { E[prop] = sumarMeses(E[prop], paso); render(); }
@@ -1789,7 +1927,7 @@ document.addEventListener('click', async ev => {
       return;
     }
     case 'borrar-todo':
-      if (confirm('¿Borrar TODOS los datos de este navegador?') && confirm('¿Seguro? Esto no se puede deshacer.')) { D = datosVacios(); guardar(); ir('inicio'); render(); }
+      if (confirm('¿Borrar TODOS los datos de este navegador?') && confirm('¿Seguro? Esto no se puede deshacer.')) { D = datosVacios(); guardar(); localStorage.removeItem(CLAVE_CONT); CONT.d = { cuota: '96', saldoMaximo: '', meses: {} }; ir('inicio'); render(); }
       return;
   }
 });
