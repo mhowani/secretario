@@ -1754,13 +1754,12 @@ function tareasCont(c) {
     ['remesa', '📤', 'Remesa a la sucursal (TO-62) revisada y enviada', 'A más tardar el día 6. Debe ser la última transacción del mes en la S-26. Párr. 26 y 27.'],
     ['cuota', '🛠️', `Cuota de mantenimiento pagada: ${CONT.d.cuota} €`, 'Comprobar que aparece en el extracto y en la S-26 con el código G.'],
     ['gastos', '🧾', 'Facturas y pagos en regla', 'Aprobados con iniciales del coordinador; paga otro hermano autorizado y anota iniciales, fecha y referencia. Párr. 20 y 29.'],
-    ['s24', '🗂️', 'Guardar los S-24 originales de las donaciones', 'Los conservo para la auditoría trimestral. Párr. 12.'],
     ['cuadre', '🧮', 'La hoja de cuentas (S-26) cuadra', 'Usar la pestaña «Cuadre». Párr. 36 a 38.'],
     ['s30', '📋', 'Revisar y firmar el informe mensual (S-30)', 'Después, una copia al coordinador para que se lea el anuncio a la congregación. Párr. 45.'],
-    ['archivo', '📁', 'Carpeta del mes completa (en papel)', 'S-26, S-24, justificantes, TO-62, correspondencia, S-30 y extracto. Párr. 50.'],
+    ['archivo', '📁', 'Carpeta del mes completa (en papel)', 'S-26, justificantes, TO-62, correspondencia, S-30 y extracto. Párr. 50.'],
     ['ancianos', '👥', 'Informar al cuerpo de ancianos', 'Asuntos económicos que necesiten atención (discrepancias, falta de fondos, saldo alejado del máximo).'],
   ];
-  if ([11, 2, 5, 8].includes(mesDe(c))) t.push(['auditoria', '🔎', 'Fin de trimestre: que se haga la auditoría', 'La hace el coordinador o quien él designe, nunca el secretario ni el siervo de cuentas. Entregar al auditor las copias de los S-24. Párr. 53 a 55.']);
+  if ([11, 2, 5, 8].includes(mesDe(c))) t.push(['auditoria', '🔎', 'Fin de trimestre: que se haga la auditoría', 'La hace el coordinador o quien él designe, nunca el secretario ni el siervo de cuentas. Párr. 53 a 55.']);
   if (mesDe(c) === 8) t.push(['anual', '📅', 'Revisión anual', 'Saldo máximo, resolución de donación mensual y lista de hermanos autorizados a pagar. Párr. 4, 8 y 22.']);
   return t;
 }
@@ -1778,7 +1777,7 @@ const GRUPOS_CUADRE = [
   ['Hoja de cuentas del mes anterior', [['finalMesAnterior', 'Cuenta principal · Saldo final del MES ANTERIOR']]],
   ['S-26, página 2 · Resumen', [['recibidoAnterior', 'Recibido · Saldo anterior'], ['recibidoEntrada', 'Recibido · Entrada'], ['recibidoSalida', 'Recibido · Salida'],
     ['cuentaAnterior', 'Cuenta principal · Saldo anterior'], ['cuentaEntrada', 'Cuenta principal · Entrada'], ['cuentaSalida', 'Cuenta principal · Salida'], ['cuentaFinal', 'Cuenta principal · Saldo final']]],
-  ['Conciliación con el banco', [['extracto', 'Saldo final según el extracto del banco'], ['noIngresado', '+ Ingresos que aún no salen en el extracto'], ['noCargado', '− Pagos que aún no salen en el extracto'], ['conciliado', 'Saldo bancario conciliado']]],
+  ['Conciliación con el banco', [['extracto', '1. Saldo final del extracto bancario'], ['noIngresado', '2. Depósitos que no aparecen en el extracto (+)'], ['comisiones', '3. Comisiones sin registrar (+)'], ['noCargado', '6. Pagos que el banco no ha pagado todavía (−)'], ['intereses', '7. Intereses sin registrar (−)'], ['electronicas', '8. Donaciones electrónicas sin registrar (−)'], ['conciliado', '9. Saldo bancario conciliado']]],
   ['Informe mensual S-30', [['s30Inicio', '[a] Fondos al comienzo del mes'], ['s30Final', '[i] Fondos al final del mes'], ['s30Disponible', '[k] Fondos disponibles al final del mes']]],
 ];
 
@@ -1795,7 +1794,7 @@ function calcularCuadre(datos, saldoMaximo) {
   const recibido = suma('recibidoAnterior', 'recibidoEntrada', 'recibidoSalida');
   comparar('«Recibido» queda a cero: todo lo recogido está ingresado (párr. 37)', recibido === null ? null : 0, recibido);
   comparar('Saldo anterior + entradas − salidas = saldo final (párr. 36)', suma('cuentaAnterior', 'cuentaEntrada', 'cuentaSalida'), v('cuentaFinal'));
-  comparar('El saldo conciliado sale del extracto (párr. 38)', v('extracto') === null ? null : v('extracto') + (v('noIngresado') ?? 0) - (v('noCargado') ?? 0), v('conciliado'));
+  comparar('El saldo conciliado sale del extracto (párr. 38)', v('extracto') === null ? null : v('extracto') + (v('noIngresado') ?? 0) + (v('comisiones') ?? 0) - (v('noCargado') ?? 0) - (v('intereses') ?? 0) - (v('electronicas') ?? 0), v('conciliado'));
   comparar('El saldo conciliado es igual al saldo final de la S-26 (párr. 38)', v('cuentaFinal'), v('conciliado'));
   comparar('S-30: [a] es el saldo final del mes pasado (párr. 40)', v('finalMesAnterior'), v('s30Inicio'));
   comparar('S-30: [i] es igual al total de fondos de la S-26 (párr. 44)', v('cuentaFinal'), v('s30Final'));
