@@ -38,6 +38,7 @@ h3 { font-size: 16px; margin: 0 0 8px; }
 .marca span { font-size: 26px; }
 .marca small { display: block; font-weight: 400; font-size: 12px; color: var(--suave); }
 .lateral a { display: flex; gap: 10px; align-items: center; padding: 9px 12px; border-radius: 10px; color: var(--texto); text-decoration: none; margin-bottom: 2px; }
+.lateral .apartado { font-size: 12px; font-weight: 600; color: var(--suave); padding: 12px 12px 4px; }
 .lateral a:hover { background: var(--fondo); }
 .lateral a.activo { background: var(--azul); color: #fff; }
 .lateral a .ico { width: 24px; text-align: center; }
@@ -1078,6 +1079,7 @@ const NAV = [
   ['contabilidad', '📒', 'Contabilidad'],
   ['ajustes', '⚙️', 'Ajustes y copia'],
 ];
+const NAV_APARTADOS = { informes: 'Registro', formularios: 'Formularios', contabilidad: 'Contabilidad', ajustes: 'Ajustes' };
 const NAV_MOVIL = ['inicio', 'informes', 'asistencia', 'formularios', 'mas'];
 
 const E = {
@@ -1101,7 +1103,7 @@ function pintarNav() {
   const { v } = ruta();
   const actual = ['persona', 'editar', 'nuevo'].includes(v) ? 'publicadores' : v;
   $('#nav').innerHTML = `<div class="marca"><span>📋</span><div>Secretario<small>${esc(D.congregacion.nombre || 'Congregación')}</small></div></div>` +
-    NAV.map(([k, e, t]) => `<a href="#${k}" class="${actual === k ? 'activo' : ''}"><span class="ico">${e}</span>${t}</a>`).join('');
+    NAV.map(([k, e, t]) => `${NAV_APARTADOS[k] ? `<div class="apartado">${NAV_APARTADOS[k]}</div>` : ''}<a href="#${k}" class="${actual === k ? 'activo' : ''}"><span class="ico">${e}</span>${t}</a>`).join('');
   const enMas = !NAV_MOVIL.includes(actual);
   $('#pestanas').innerHTML = NAV_MOVIL.map(k => {
     if (k === 'mas') return `<a href="#mas" class="${enMas || v === 'mas' ? 'activo' : ''}"><span class="ico">☰</span>Más</a>`;
@@ -1199,7 +1201,7 @@ VISTAS.inicio = () => {
   </div>`;
 };
 
-VISTAS.mas = () => `<h1>☰ Más</h1><div class="lista-personas">${NAV.filter(n => !NAV_MOVIL.includes(n[0])).map(([k, e, t]) => `<a class="persona" href="#${k}"><span class="avatar" style="font-size:20px">${e}</span><div class="info"><b>${t}</b></div></a>`).join('')}</div>`;
+VISTAS.mas = () => `<h1>☰ Más</h1><div class="lista-personas">${NAV.filter(n => !NAV_MOVIL.includes(n[0])).sort((a, b) => (b[0] === 'contabilidad') - (a[0] === 'contabilidad')).map(([k, e, t]) => `<a class="persona" href="#${k}"><span class="avatar" style="font-size:20px">${e}</span><div class="info"><b>${t}</b></div></a>`).join('')}</div>`;
 
 // ============================================================
 // INFORMES DEL MES
@@ -1742,7 +1744,7 @@ function importarCopia() {
 // aquí se guarda qué se ha revisado, nunca los importes.
 // ============================================================
 const CLAVE_CONT = 'secretario-web-contabilidad';
-const CONT = { mes: null, pestana: 'tareas', importes: {}, d: { cuota: '96', saldoMaximo: '', meses: {} } };
+const CONT = { mes: null, pestana: 'tareas', importes: {}, archivos: {}, lectura: '', d: { cuota: '96', saldoMaximo: '', dropbox: '', meses: {} } };
 try { Object.assign(CONT.d, JSON.parse(localStorage.getItem(CLAVE_CONT) || '{}')); } catch (e) { }
 const guardarCont = () => { try { localStorage.setItem(CLAVE_CONT, JSON.stringify(CONT.d)); toast('✓ Guardado'); } catch (e) { alert('⚠️ No se ha podido guardar.'); } };
 const revisionCont = c => CONT.d.meses[c] || { hechas: {} };
@@ -1826,23 +1828,166 @@ VISTAS.contabilidad = () => {
     <div class="tarjeta"><h2>Ajustes</h2><div class="form">
       <label class="campo"><span>Cuota de mantenimiento (€)</span><input type="text" inputmode="decimal" data-ajcont="cuota" value="${esc(CONT.d.cuota)}"></label>
       <label class="campo"><span>Saldo máximo aprobado (€)</span><input type="text" inputmode="decimal" data-ajcont="saldoMaximo" value="${esc(CONT.d.saldoMaximo)}"></label></div></div>`;
+  } else if (CONT.pestana === 'archivos') {
+    cuerpo = `${TIPOS_DOC.map(([tipo, titulo]) => `<div class="tarjeta"><h2>${titulo}</h2><div data-lista="${tipo}"></div><button class="btn sec peq" data-cont="anadir" data-valor="${tipo}">➕ Añadir PDF o foto…</button></div>`).join('')}
+    <div class="tarjeta"><h2>📦 Dropbox</h2><label class="campo"><span>Enlace de la carpeta</span><input type="text" inputmode="url" autocapitalize="off" autocomplete="off" data-ajcont="dropbox" value="${esc(CONT.d.dropbox)}"></label>
+    ${/^https:\/\//.test(CONT.d.dropbox) ? `<p><a class="btn" href="${esc(CONT.d.dropbox)}" target="_blank" rel="noopener">↗️ Abrir la carpeta de Dropbox</a></p>` : ''}
+    <p class="suave peq" style="margin-bottom:0">Los archivos se guardan solo en este dispositivo y no van en la copia de seguridad: conserva los originales en Dropbox.</p></div>`;
   } else if (CONT.pestana === 'cuadre') {
     cuerpo = `<div class="aviso"><span class="emoji">🔒</span><div><span class="peq">Copia las cifras de los papeles. No se guardan: al cambiar de mes o cerrar se borran. Solo se guarda si cuadró o no.</span>${rev.fechaCuadre ? `<b>${rev.cuadreCorrecto ? '✅ Cuadraba' : '❌ Había diferencias'} (comprobado el ${fmtFecha(rev.fechaCuadre)})</b>` : ''}</div></div>
+    <div class="tarjeta"><button class="btn" data-cont="leer">🔎 Rellenar con los PDF del mes</button>
+      <p class="suave peq" style="margin-bottom:0">Pon antes en «Archivos» la S-26, el extracto y la S-30 (y la S-26 del mes anterior). Comprueba las cifras leídas con el papel.</p>
+      ${CONT.lectura ? `<p class="peq" style="white-space:pre-line;margin-bottom:0">${esc(CONT.lectura)}</p>` : ''}</div>
     ${GRUPOS_CUADRE.map(([g, campos]) => `<div class="tarjeta"><h2>${g}</h2><div class="form">${campos.map(([k, t]) => `<label class="campo"><span>${esc(t)}</span><input type="text" inputmode="decimal" placeholder="0,00" autocomplete="off" data-importe="${k}" value="${esc(CONT.importes[k] || '')}"></label>`).join('')}</div></div>`).join('')}
     <div class="tarjeta" id="resultado-cuadre">${resultadoCuadreHTML()}</div>`;
   } else {
     cuerpo = `<div class="tarjeta"><h2>Mi responsabilidad</h2><p>Soy el principal responsable de que se sigan las instrucciones y los registros sean exactos. Superviso al siervo de cuentas, reviso y firmo sus formularios, repaso los extractos e informo a los ancianos.</p></div>
     <div class="tarjeta"><h2>Cuándo avisarme enseguida</h2>${['Una diferencia en la conciliación (párr. 38)', 'No hay fondos para pagar los gastos (párr. 31)', 'Una diferencia con el acuse o extracto de la sucursal: avisar al Departamento de Contabilidad (párr. 47)', 'Donación en efectivo de más de 9.999 €: avisar a la sucursal (Apéndice C)', 'Sospecha de robo o fraude: dos hermanos investigan y se llena el TO-5 (párr. 49)'].map(t => `<p style="margin:6px 0">❗️ ${t}</p>`).join('')}</div>
-    <div class="tarjeta"><h2>Archivo</h2><p>Los registros contables se conservan solo en papel. El histórico se guarda once años (Apéndice F).</p></div>`;
+    <div class="tarjeta"><h2>Archivo</h2><p>La carpeta de cada mes se guarda en papel y el histórico, once años (Apéndice F). Las copias digitales en Dropbox están habladas con el cuerpo de ancianos.</p></div>`;
   }
   return `<div class="cabecera"><div><h1>📒 Contabilidad</h1><p class="sub">Supervisión del secretario</p></div><div class="selector"><button data-cont="mes" data-paso="-1" aria-label="Mes anterior">◀</button><span>${cap(nombreMes(c))}</span><button data-cont="mes" data-paso="1" aria-label="Mes siguiente">▶</button></div></div>
-  <div class="segmentos">${[['tareas', '✅ Tareas'], ['cuadre', '🧮 Cuadre'], ['ayuda', '📖 Ayuda']].map(([k, t]) => `<button class="${CONT.pestana === k ? 'activo' : ''}" data-cont="pestana" data-valor="${k}">${t}</button>`).join('')}</div>${cuerpo}`;
+  <div class="segmentos">${[['tareas', '✅ Tareas'], ['cuadre', '🧮 Cuadre'], ['archivos', '📎 Archivos'], ['ayuda', '📖 Ayuda']].map(([k, t]) => `<button class="${CONT.pestana === k ? 'activo' : ''}" data-cont="pestana" data-valor="${k}">${t}</button>`).join('')}</div>${cuerpo}`;
 };
 
-document.addEventListener('click', ev => {
+VISTAS.contabilidad.despues = () => { pintarArchivos(); };
+
+// ---------- Documentos del mes (solo en este dispositivo) ----------
+const TIPOS_DOC = [['extracto', '🏦 Extracto del banco'], ['s26', '📒 Hoja de cuentas (S-26)'], ['s30', '📋 Informe mensual (S-30)'], ['otro', '🧾 Otros (facturas, TO-62, sucursal…)']];
+async function bdDoc(modo, clave, valor) {
+  const db = await new Promise((ok, ko) => {
+    const r = indexedDB.open('secretario-contabilidad', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('doc');
+    r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error);
+  });
+  return new Promise((ok, ko) => {
+    const t = db.transaction('doc', modo === 'get' || modo === 'keys' ? 'readonly' : 'readwrite');
+    const a = t.objectStore('doc');
+    const r = modo === 'get' ? a.get(clave) : modo === 'keys' ? a.getAllKeys() : modo === 'del' ? a.delete(clave) : modo === 'clear' ? a.clear() : a.put(valor, clave);
+    t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => ko(t.error);
+  });
+}
+const clavesDoc = async (mes, tipo) => (await bdDoc('keys')).filter(k => k.startsWith(`${mes}/${tipo}/`)).sort((a, b) => comparar(a, b));
+const nombreDoc = k => k.split('/').slice(2).join('/');
+
+async function pintarArchivos() {
+  for (const caja of document.querySelectorAll('[data-lista]')) {
+    try {
+      const claves = await clavesDoc(CONT.mes, caja.dataset.lista);
+      caja.innerHTML = claves.map(k => `<div class="miembro"><span style="min-width:0;overflow-wrap:anywhere">📄 ${esc(nombreDoc(k))}</span><span class="acciones" style="flex-wrap:nowrap"><button class="btn sec peq" data-cont="ver" data-valor="${esc(k)}">Ver</button><button class="btn rojo peq" data-cont="quitar" data-valor="${esc(k)}" aria-label="Quitar">🗑️</button></span></div>`).join('') + (claves.length ? '<div style="height:10px"></div>' : '');
+    } catch (e) { caja.innerHTML = '<p class="peq" style="color:var(--rojo)">Este navegador no permite guardar archivos.</p>'; }
+  }
+}
+function anadirArchivos(tipo) {
+  const mes = CONT.mes;
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.pdf,application/pdf,image/*'; inp.multiple = true; inp.id = 'elegir-doc'; inp.hidden = true;
+  document.getElementById('elegir-doc')?.remove(); document.body.appendChild(inp);
+  inp.onchange = async () => {
+    try { for (const f of inp.files) await bdDoc('put', `${mes}/${tipo}/${f.name}`, { tipo: f.type, bytes: await f.arrayBuffer() }); toast('✓ Guardado'); }
+    catch (e) { alert('❌ No se ha podido guardar el archivo: ' + (e?.message || e)); }
+    inp.remove(); pintarArchivos();
+  };
+  inp.click();
+}
+async function verArchivo(k) {
+  const d = await bdDoc('get', k); if (!d) return;
+  if (d.tipo === 'application/pdf' || /\.pdf$/i.test(k)) return mostrarPDF(d.bytes, nombreDoc(k));
+  const url = URL.createObjectURL(new Blob([d.bytes], { type: d.tipo }));
+  $('#modal').innerHTML = `<div class="hoja"><header><b>${esc(nombreDoc(k))}</b><button class="btn gris peq" data-accion="cerrar-modal">Cerrar</button></header><div class="cuerpo"><img src="${url}" alt="${esc(nombreDoc(k))}" style="max-width:100%"></div></div>`;
+  $('#modal').hidden = false;
+}
+
+// ---------- Lectura de los PDF (igual que en la app de Xcode) ----------
+let lectorPDF = null;
+/** Filas de texto de una página, solo entre dos posiciones horizontales (0 a 1). */
+async function filasPDF(pagina, desde = 0, hasta = 1) {
+  const ancho = pagina.view[2] - pagina.view[0];
+  const trozos = (await pagina.getTextContent()).items
+    .filter(t => t.str.trim() && (t.transform[4] - pagina.view[0]) / ancho >= desde && (t.transform[4] - pagina.view[0]) / ancho < hasta)
+    .map(t => ({ x: t.transform[4], y: t.transform[5], s: t.str })).sort((a, b) => b.y - a.y);
+  const filas = [];
+  for (const t of trozos) { const u = filas[filas.length - 1]; if (u && Math.abs(u[0].y - t.y) < 4) u.push(t); else filas.push([t]); }
+  return filas.map(f => f.sort((a, b) => a.x - b.x).map(t => t.s).join(' ').normalize('NFKC').replace(/\s+/g, ' ').trim());
+}
+const PATRON_IMPORTE = /-?\d+(\.\d{3})*,\d{2}/;
+function importeTras(filas, clave) {
+  // Admite huecos dentro de las palabras: el PDF separa la «fi» («fi nal»)
+  const re = new RegExp([...clave.replace(/\s/g, '')].map(c => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*'), 'i');
+  for (const f of filas) {
+    const c = f.match(re); if (!c) continue;
+    const m = f.slice(c.index + c[0].length).match(PATRON_IMPORTE); if (m) return m[0];
+  }
+}
+async function abrirPDF(clave) {
+  if (!lectorPDF) {
+    lectorPDF = await import('./pdfjs/pdf.min.mjs');
+    lectorPDF.GlobalWorkerOptions.workerSrc = './pdfjs/pdf.worker.min.mjs';
+  }
+  const d = await bdDoc('get', clave);
+  return lectorPDF.getDocument({ data: new Uint8Array(d.bytes.slice(0)) }).promise;
+}
+async function leerHoja(pdf) {
+  const datos = {};
+  if (pdf.numPages < 2) return datos;
+  const pagina = await pdf.getPage(2);
+  const campos = { 1: 'extracto', 2: 'noIngresado', 3: 'comisiones', 6: 'noCargado', 7: 'intereses', 8: 'electronicas', 9: 'conciliado' };
+  let linea = 0;
+  for (const f of await filasPDF(pagina, 0, 0.55)) {
+    const n = f.match(/^([1-9])\./); if (n) linea = +n[1];
+    const m = f.match(PATRON_IMPORTE);
+    if (m && campos[linea] && !(campos[linea] in datos)) datos[campos[linea]] = m[0];
+  }
+  const derecha = await filasPDF(pagina, 0.55, 1);
+  const valores = clave => derecha.map(f => importeTras([f], clave)).filter(Boolean);
+  const a = valores('Saldo anterior'), e = valores('ENTRADA'), s = valores('SALIDA'), f = valores('Saldo final');
+  if (a.length > 1 && e.length > 1 && s.length > 1 && f.length > 1)
+    Object.assign(datos, { recibidoAnterior: a[0], recibidoEntrada: e[0], recibidoSalida: s[0], cuentaAnterior: a[1], cuentaEntrada: e[1], cuentaSalida: s[1], cuentaFinal: f[1] });
+  return datos;
+}
+async function leerDocumentos() {
+  const mes = CONT.mes, leidos = {}, notas = [];
+  const primero = async (m, tipo) => (await clavesDoc(m, tipo)).find(k => /\.pdf$/i.test(k));
+  const s26 = await primero(mes, 's26'), extracto = await primero(mes, 'extracto'), s30 = await primero(mes, 's30'), anterior = await primero(sumarMeses(mes, -1), 's26');
+  if (!s26 && !extracto && !s30) return { leidos, notas: ['Primero añade los PDF del mes en la pestaña «Archivos».'] };
+  if (s26) Object.assign(leidos, await leerHoja(await abrirPDF(s26)));
+  if (extracto) {
+    const pdf = await abrirPDF(extracto); let todas = [];
+    for (let i = 1; i <= pdf.numPages; i++) todas = todas.concat(await filasPDF(await pdf.getPage(i)));
+    const saldo = importeTras(todas, 'SALDO FINAL'); if (saldo) leidos.extracto = saldo;
+    const cuota = leerImporte(CONT.d.cuota);
+    if (cuota !== null) notas.push(todas.some(f => /mantenimiento/i.test(f) && leerImporte((f.match(PATRON_IMPORTE) || [''])[0]) === cuota)
+      ? '✅ La cuota de mantenimiento aparece en el extracto.' : '❌ No encuentro la cuota de mantenimiento en el extracto.');
+  }
+  if (s30) {
+    const filas = await filasPDF(await (await abrirPDF(s30)).getPage(1));
+    for (const [campo, texto] of [['s30Inicio', 'al comienzo del mes'], ['s30Final', 'congregación al final de'], ['s30Disponible', 'DISPONIBLES AL FINAL']]) {
+      const v = importeTras(filas, texto); if (v) leidos[campo] = v;
+    }
+  }
+  const final = anterior && (await leerHoja(await abrirPDF(anterior))).cuentaFinal;
+  if (final) leidos.finalMesAnterior = final; else notas.push('✍️ Escribe a mano el saldo final del mes anterior.');
+  notas.unshift(`Leídas ${Object.keys(leidos).length} cifras.`);
+  return { leidos, notas };
+}
+
+document.addEventListener('click', async ev => {
   const b = ev.target.closest('[data-cont]'); if (!b) return;
   const a = b.dataset.cont;
-  if (a === 'mes') { CONT.mes = sumarMeses(CONT.mes, +b.dataset.paso); CONT.importes = {}; }
+  if (a === 'anadir') return anadirArchivos(b.dataset.valor);
+  if (a === 'ver') return verArchivo(b.dataset.valor);
+  if (a === 'quitar') {
+    if (confirm('¿Quitar este archivo? El original que tengas en Dropbox no se toca.')) { await bdDoc('del', b.dataset.valor); pintarArchivos(); }
+    return;
+  }
+  if (a === 'leer') {
+    const mes = CONT.mes; b.disabled = true; b.textContent = '⏳ Leyendo…';
+    try {
+      const { leidos, notas } = await leerDocumentos();
+      if (mes !== CONT.mes || ruta().v !== 'contabilidad') return;
+      CONT.importes = leidos; CONT.lectura = notas.join('\n');
+    } catch (e) { console.error(e); CONT.lectura = '❌ No se han podido leer los PDF: ' + e.message; }
+    return render();
+  }
+  if (a === 'mes') { CONT.mes = sumarMeses(CONT.mes, +b.dataset.paso); CONT.importes = {}; CONT.lectura = ''; }
   else if (a === 'pestana') CONT.pestana = b.dataset.valor;
   else if (a === 'borrar-cifras') CONT.importes = {};
   else if (a === 'guardar-cuadre') {
@@ -1868,7 +2013,7 @@ document.addEventListener('input', ev => {
   $('#resultado-cuadre').innerHTML = resultadoCuadreHTML();
 });
 // Al salir de la sección se olvidan las cifras
-window.addEventListener('hashchange', () => { if (ruta().v !== 'contabilidad') CONT.importes = {}; });
+window.addEventListener('hashchange', () => { if (ruta().v !== 'contabilidad') { CONT.importes = {}; CONT.lectura = ''; } });
 
 // ============================================================
 // Eventos (delegados)
@@ -1926,7 +2071,7 @@ document.addEventListener('click', async ev => {
       return;
     }
     case 'borrar-todo':
-      if (confirm('¿Borrar TODOS los datos de este navegador?') && confirm('¿Seguro? Esto no se puede deshacer.')) { D = datosVacios(); guardar(); localStorage.removeItem(CLAVE_CONT); CONT.d = { cuota: '96', saldoMaximo: '', meses: {} }; ir('inicio'); render(); }
+      if (confirm('¿Borrar TODOS los datos de este navegador?') && confirm('¿Seguro? Esto no se puede deshacer.')) { D = datosVacios(); guardar(); localStorage.removeItem(CLAVE_CONT); bdDoc('clear').catch(() => { }); CONT.d = { cuota: '96', saldoMaximo: '', dropbox: '', meses: {} }; ir('inicio'); render(); }
       return;
   }
 });
