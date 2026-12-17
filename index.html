@@ -1076,6 +1076,7 @@ const NAV = [
   ['estadisticas', '📊', 'Estadísticas'],
   ['formularios', '📄', 'Formularios'],
   ['listado', '📇', 'Listado'],
+  ['cartas', '💌', 'Cartas de presentación'],
   ['contabilidad', '📒', 'Contabilidad'],
   ['ajustes', '⚙️', 'Ajustes y copia'],
 ];
@@ -2016,6 +2017,255 @@ document.addEventListener('input', ev => {
 window.addEventListener('hashchange', () => { if (ruta().v !== 'contabilidad') { CONT.importes = {}; CONT.lectura = ''; } });
 
 // ============================================================
+// CARTAS DE PRESENTACIÓN
+// Los datos de los publicadores no se guardan. Solo se recuerdan,
+// en este navegador, la dirección, el correo y los firmantes.
+// ============================================================
+const CLAVE_CARTAS = 'secretario-web-cartas';
+const CP_PRIV = [ // clave, masculino, femenino, solo hombres
+  ['anciano', 'anciano', '', true], ['siervo', 'siervo ministerial', '', true],
+  ['regular', 'precursor regular', 'precursora regular'], ['auxiliar', 'precursor auxiliar', 'precursora auxiliar'],
+  ['especial', 'precursor especial', 'precursora especial'], ['voluntario', 'voluntario local (DC-50)', 'voluntaria local (DC-50)'],
+];
+const CP_ASIG = ['discursante', 'conductor de La Atalaya', 'superintendente de vida y ministerio', 'coordinador del cuerpo de ancianos', 'secretario de congregación', 'superintendente de servicio', 'superintendente de grupo', 'auxiliar de grupo', 'acomodador', 'encargado de audio y video', 'siervo de cuentas', 'siervo de publicaciones', 'siervo de territorios'];
+const CP_CUAL = ['su carácter tranquilo', 'su amabilidad', 'su cariño por los hermanos', 'su celo en la predicación', 'su prudencia', 'su equilibrio', 'su humildad', 'su hospitalidad', 'su amplia experiencia', 'su habilidad para enseñar', 'su uso hábil de la Biblia', 'su buena preparación para las reuniones', 'su espiritualidad', 'su madurez', 'su disposición para ayudar'];
+const CP_CASOS = [ // clave, título, años, lleva restricciones
+  ['baja', 'Dado/a de baja', 5, false], ['censura', 'Censurado/a', 3, true], ['readmision', 'Readmitido/a', 5, true],
+];
+const cpHoy = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const cpPersona = () => ({ nombre: '', activo: true, inactivoDesde: '', priv: [], otros: '', asig: [], recomienda: '', motivoNo: '', cual: [], comentario: '', divorcio: '',
+  baja: { si: false, fecha: cpHoy(), motivo: '' }, censura: { si: false, fecha: cpHoy(), motivo: '', restr: '' }, readmision: { si: false, fecha: cpHoy(), motivo: '', restr: '' } });
+const cpNueva = () => ({ fecha: cpHoy(), destino: '', tiempo: '', tipo: 'matrimonio', p: [cpPersona(), cpPersona()], fam: [], texto: '', abiertos: {} });
+let CP = cpNueva();
+let CPF = { congregacion: '', direccion: '', correo: '', coordinador: '', servicio: '', secretario: '' };
+try { Object.assign(CPF, JSON.parse(localStorage.getItem(CLAVE_CARTAS) || '{}')); } catch (e) { }
+
+const cpT = s => String(s || '').trim();
+const cpFrase = s => { s = cpT(s); return !s || /[.!?]$/.test(s) ? s : s + '.'; };
+const cpLista = a => new Intl.ListFormat('es', { type: 'conjunction' }).format(a);
+const cpFecha = s => new Date(s + 'T12:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
+function cpDentro(fecha, anios, ref) {
+  if (!fecha || !ref) return true;
+  return fecha >= (+ref.slice(0, 4) - anios) + ref.slice(4);
+}
+const cpMujer = i => i === 1 || CP.tipo === 'hermana';
+const cpPersonas = () => CP.tipo === 'matrimonio' ? CP.p : [CP.p[0]];
+const cpPrivs = (x, mujer) => CP_PRIV.filter(k => x.priv.includes(k[0]) && !(mujer && k[3]));
+const cpTiene = (x, mujer) => !!(cpPrivs(x, mujer).length || (!mujer && x.asig.length) || cpT(x.otros));
+function cpAplica(x, mujer, k) {
+  const sm = !mujer && x.priv.includes('siervo'), an = !mujer && x.priv.includes('anciano');
+  return k === 'baja' ? !sm && !an : !sm;
+}
+
+function cpFaltan() {
+  const f = [];
+  if (!CP.fecha) f.push('La fecha de la carta');
+  if (!cpT(CP.destino)) f.push('La congregación a la que va dirigida');
+  cpPersonas().forEach((x, i) => {
+    const q = cpT(x.nombre) || `persona ${i + 1}`, m = cpMujer(i);
+    if (!cpT(x.nombre)) f.push(`El nombre completo (${q})`);
+    if (cpTiene(x, m) && !x.recomienda) f.push(`Si se recomienda que mantenga sus privilegios (${q})`);
+    for (const [k, , anios] of CP_CASOS) {
+      if (!x[k].si || !cpAplica(x, m, k)) continue;
+      if (!x[k].fecha) f.push(`La fecha (${k}, ${q})`);
+      else if (cpDentro(x[k].fecha, anios, CP.fecha) && !cpT(x[k].motivo)) f.push(`El motivo de la ${k === 'readmision' ? 'readmisión' : k} (${q})`);
+    }
+  });
+  return f;
+}
+
+function cpParrafos(x, mujer) {
+  const out = [], fr = [], o = mujer ? 'a' : 'o';
+  const sujeto = `${mujer ? 'La hermana' : 'El hermano'} ${cpT(x.nombre)}`;
+  if (!x.activo) fr.push(`${sujeto} es publicador${mujer ? 'a' : ''} inactiv${o}${cpT(x.inactivoDesde) ? ' desde ' + cpT(x.inactivoDesde) : ''}. Confiamos en que le daréis el cariño y la ayuda que necesite.`);
+  const privs = cpPrivs(x, mujer).map(k => k[mujer ? 2 : 1]);
+  if (cpT(x.otros)) privs.push(cpT(x.otros));
+  if (privs.length) fr.push(`${fr.length ? 'Sirve' : sujeto + ' sirve'} como ${cpLista(privs)}.`);
+  const asig = mujer ? [] : CP_ASIG.filter(a => x.asig.includes(a));
+  if (asig.length) fr.push(`En el tiempo que ha estado con nosotros${fr.length ? ', lo hemos usado' : ' hemos usado a ' + cpT(x.nombre)} como ${cpLista(asig)}.`);
+  const cual = CP_CUAL.filter(c => x.cual.includes(c));
+  if (cual.length) fr.push(`${fr.length ? 'Destaca' : sujeto + ' destaca'} por ${cpLista(cual)}.`);
+  if (cpT(x.comentario)) fr.push(cpFrase(x.comentario));
+  if (cpTiene(x, mujer)) {
+    if (x.recomienda === 'si') fr.push('Los ancianos recomendamos que continúe con sus privilegios de servicio.');
+    if (x.recomienda === 'no') fr.push('Por el momento, los ancianos no recomendamos que mantenga sus privilegios de servicio.' + (cpT(x.motivoNo) ? ' ' + cpFrase(x.motivoNo) : ''));
+  }
+  if (fr.length) out.push(fr.join(' '));
+  const verbo = { baja: 'dad@ de baja', censura: 'censurad@', readmision: 'readmitid@' };
+  for (const [k, , anios, conRestr] of CP_CASOS) {
+    const c = x[k];
+    if (!c.si || !cpAplica(x, mujer, k) || !cpDentro(c.fecha, anios, CP.fecha)) continue;
+    let t = `${sujeto} fue ${verbo[k].replace('@', o)} el ${cpFecha(c.fecha)}. Motivo: ${cpFrase(c.motivo)}`;
+    if (conRestr) t += cpT(c.restr) ? ` Restricciones que todavía tiene: ${cpFrase(c.restr)}` : ' En la actualidad no tiene ninguna restricción.';
+    out.push(t);
+  }
+  if (x.divorcio) out.push(`${sujeto} está divorciad${o} y ${x.divorcio === 'no' ? 'no ' : ''}tiene libertad bíblica para volver a casarse.`);
+  return out;
+}
+
+function cpTexto() {
+  const ps = cpPersonas(), n = ps.map(x => cpT(x.nombre)), p = [cpFecha(CP.fecha)];
+  p.push([(cpT(CPF.congregacion) || cpT(D.congregacion.nombre)).toUpperCase(), cpT(CPF.direccion), cpT(CPF.correo)].filter(Boolean).join('\n'));
+  let dest = cpT(CP.destino);
+  if (!/^congregación/i.test(dest)) dest = 'Congregación ' + dest;
+  p.push(`A/A: ${cpFrase(dest)}`, `Asunto: Carta de presentación de ${cpLista(n)}`, 'Queridos hermanos:');
+  const ini = cpT(CP.tiempo) ? `Durante ${cpT(CP.tiempo)} hemos` : 'Hemos';
+  let intro = CP.tipo === 'matrimonio'
+    ? `${ini} disfrutado de la compañía del hermano ${n[0]} y de su esposa, la hermana ${n[1]}.`
+    : `${ini} disfrutado de la compañía ${CP.tipo === 'hermana' ? 'de la hermana' : 'del hermano'} ${n[0]}.`;
+  const fam = CP.fam.filter(f => cpT(f.nombre)).map(f => {
+    const e = [cpT(f.parentesco), cpT(f.privilegios)].filter(Boolean);
+    return cpT(f.nombre) + (e.length ? ` (${e.join('; ')})` : '');
+  });
+  if (fam.length) intro += ` Con ${{ matrimonio: 'ellos', hermana: 'ella', hermano: 'él' }[CP.tipo]} se ${fam.length === 1 ? 'muda' : 'mudan'} también ${cpLista(fam)}.`;
+  p.push(intro);
+  ps.forEach((x, i) => p.push(...cpParrafos(x, cpMujer(i))));
+  p.push(`Aunque su marcha nos entristece, estamos seguros de que vosotros disfrutaréis de su compañía${ps.every(x => x.activo) ? ' y servicio' : ''}.`, 'Sin más, os enviamos nuestro cariño.', 'Vuestros hermanos.');
+  return p.filter(Boolean).join('\n\n');
+}
+
+async function cpPDF() {
+  const { PDFDocument, StandardFonts } = PL();
+  const doc = await PDFDocument.create(), f = await doc.embedFont(StandardFonts.Helvetica);
+  const validos = new Set(f.getCharacterSet());
+  const limpio = s => [...String(s).normalize('NFC')].filter(c => validos.has(c.codePointAt(0))).join('');
+  const W = 595.28, H = 841.89, M = 62, S = 11, L = 15.5, ancho = W - 2 * M;
+  const mide = s => f.widthOfTextAtSize(s, S);
+  function partir(texto, max) {
+    const out = [];
+    for (const parrafo of texto.split('\n')) {
+      let linea = '';
+      for (let w of limpio(parrafo.replace(/\t/g, ' ')).split(' ')) {
+        const t = linea ? linea + ' ' + w : w;
+        if (mide(t) <= max) { linea = t; continue; }
+        if (linea) out.push(linea);
+        while (mide(w) > max) { let k = w.length; while (k > 1 && mide(w.slice(0, k)) > max) k--; out.push(w.slice(0, k)); w = w.slice(k); }
+        linea = w;
+      }
+      out.push(linea);
+    }
+    return out;
+  }
+  let pag = doc.addPage([W, H]), y = H - M - S;
+  for (const l of partir(CP.texto, ancho)) {
+    if (y < M) { pag = doc.addPage([W, H]); y = H - M - S; }
+    if (l) pag.drawText(l, { x: M, y, size: S, font: f });
+    y -= L;
+  }
+  const firmas = [['Coordinador', CPF.coordinador], ['Sup. de servicio', CPF.servicio], ['Secretario', CPF.secretario]];
+  const col = ancho / 3, nombres = firmas.map(x => partir(x[1] || '', col - 8));
+  const alto = 30 + 4 * L + Math.max(...nombres.map(a => a.length)) * L;
+  if (y - alto < M) { pag = doc.addPage([W, H]); y = H - M - S; }
+  y -= 30;
+  firmas.forEach(([cargo], i) => {
+    [cargo, '', '', '', ...nombres[i]].forEach((l, j) => {
+      if (l) pag.drawText(l, { x: M + i * col + (col - mide(l)) / 2, y: y - j * L, size: S, font: f });
+    });
+  });
+  return doc.save();
+}
+
+function cpFormPersona(x, i) {
+  const m = cpMujer(i), o = m ? 'a' : 'o';
+  const campo = (t, k, v) => `<label class="campo ancho"><span>${t}</span><textarea style="min-height:42px" data-cp="p.${i}.${k}">${esc(v)}</textarea></label>`;
+  const chips = (k, ops) => `<div class="chips">${ops.map(c => `<button type="button" class="chip ${x[k].includes(c) ? 'activo' : ''}" data-cp-chip="${i}.${k}" data-valor="${esc(c)}">${esc(c)}</button>`).join('')}</div>`;
+  const det = (k, t, html) => `<details data-cp-det="${i}.${k}" ${CP.abiertos[i + '.' + k] ? 'open' : ''} style="border-top:1px solid var(--linea);padding:12px 0 2px;margin-top:10px"><summary style="cursor:pointer;font-weight:600">${t}</summary><div style="padding-top:12px">${html}</div></details>`;
+  const check = (t, on, attrs) => `<label class="marca-check" style="display:flex"><input type="checkbox" ${on ? 'checked' : ''} ${attrs}> ${t}</label>`;
+  let priv = CP_PRIV.filter(k => !(m && k[3])).map(k => check(cap(k[m ? 2 : 1]), x.priv.includes(k[0]), `data-cp-priv="${i}" value="${k[0]}"`)).join('');
+  priv += `<div class="form" style="margin:10px 0">${campo('Otros privilegios', 'otros', x.otros)}</div>`;
+  if (!m) priv += `<p><b>Lo hemos usado como:</b></p>${chips('asig', CP_ASIG)}`;
+  priv += `<div data-cp-rec="${i}" class="form ${cpTiene(x, m) ? '' : 'oculto'}"><label class="campo ancho"><span>¿Se recomienda que los mantenga?</span><select data-cp="p.${i}.recomienda" data-cp-pintar>${[['', 'Sin elegir'], ['si', 'Sí'], ['no', 'No']].map(([v, t]) => `<option value="${v}" ${x.recomienda === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>${x.recomienda === 'no' ? campo('Explicación (opcional)', 'motivoNo', x.motivoNo) : ''}</div>`;
+  let extra = CP_CASOS.filter(k => cpAplica(x, m, k[0])).map(([k, t, anios, conRestr]) => {
+    let h = check(t.replace('o/a', o), x[k].si, `data-cp="p.${i}.${k}.si" data-cp-pintar`);
+    if (x[k].si) {
+      h += `<div class="form" style="margin:6px 0 14px"><label class="campo ancho"><span>Fecha</span><input type="date" value="${esc(x[k].fecha)}" data-cp="p.${i}.${k}.fecha" data-cp-pintar></label>`;
+      h += cpDentro(x[k].fecha, anios, CP.fecha)
+        ? campo('Motivo (breve)', k + '.motivo', x[k].motivo) + (conRestr ? campo('Restricciones que todavía tiene (vacío = ninguna)', k + '.restr', x[k].restr) : '')
+        : `<p class="suave peq ancho">ℹ️ Hace más de ${anios} años: no se incluirá en la carta.</p>`;
+      h += '</div>';
+    }
+    return h;
+  }).join('');
+  extra += `<div class="form" style="margin-top:8px"><label class="campo ancho"><span>Divorcio</span><select data-cp="p.${i}.divorcio">${[['', `No está divorciad${o}`], ['si', `Divorciad${o}, CON libertad bíblica`], ['no', `Divorciad${o}, SIN libertad bíblica`]].map(([v, t]) => `<option value="${v}" ${x.divorcio === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>`;
+  return `<div class="tarjeta"><h2>${i === 1 ? '👩 Esposa' : m ? '👩 Hermana' : '👨 Hermano'}</h2>
+    <div class="form"><label class="campo ancho"><span>Nombre completo</span><input type="text" autocomplete="off" value="${esc(x.nombre)}" data-cp="p.${i}.nombre"></label></div>
+    <div style="margin-top:10px">${check(`Publicador${m ? 'a' : ''} activ${o}`, x.activo, `data-cp="p.${i}.activo" data-cp-pintar`)}</div>
+    ${x.activo ? '' : `<div class="form">${campo(`Inactiv${o} desde (opcional, ej.: marzo de 2025)`, 'inactivoDesde', x.inactivoDesde)}</div>`}
+    ${det('priv', '⭐️ Privilegios de servicio', priv)}
+    ${det('cual', '💛 Cualidades y comentarios', chips('cual', CP_CUAL) + `<div class="form">${campo('Comentario personal (se añade tal cual)', 'comentario', x.comentario)}</div>`)}
+    ${det('extra', '🔒 Información adicional', extra)}</div>`;
+}
+
+VISTAS.cartas = () => {
+  if (CP.texto) return `<h1>💌 Carta de presentación</h1><p class="sub">Puedes retocar el texto antes de crear el PDF. Las firmas se añaden en el PDF.</p>
+    <div class="tarjeta"><textarea data-cp="texto" style="min-height:55vh">${esc(CP.texto)}</textarea>
+    <div class="acciones" style="margin-top:12px"><button class="btn" data-cp-accion="pdf">📄 Ver PDF</button><button class="btn sec" data-cp-accion="copiar">📋 Copiar texto</button><button class="btn gris" data-cp-accion="volver">◀ Volver a los datos</button></div></div>`;
+  const firm = (t, k, ph = '') => `<label class="campo"><span>${t}</span><input type="text" value="${esc(CPF[k])}" placeholder="${esc(ph)}" data-cp-fijo="${k}"></label>`;
+  return `<h1>💌 Cartas de presentación</h1><p class="sub">Rellena los datos y se redacta la carta. Los datos del publicador no se guardan: se borran al cerrar o recargar la página.</p>
+  <div class="tarjeta"><h2>📬 Datos de la carta</h2><div class="form">
+    <label class="campo"><span>Fecha</span><input type="date" value="${esc(CP.fecha)}" data-cp="fecha" data-cp-pintar></label>
+    <label class="campo"><span>Carta para</span><select data-cp="tipo" data-cp-pintar>${[['hermano', '👨 Hermano'], ['hermana', '👩 Hermana'], ['matrimonio', '👫 Matrimonio']].map(([v, t]) => `<option value="${v}" ${CP.tipo === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label class="campo ancho"><span>Congregación a la que va dirigida</span><input type="text" value="${esc(CP.destino)}" data-cp="destino"></label>
+    <label class="campo ancho"><span>Tiempo con nosotros</span><input type="text" placeholder="ej.: algo más de tres años" value="${esc(CP.tiempo)}" data-cp="tiempo"></label>
+  </div></div>
+  ${cpPersonas().map(cpFormPersona).join('')}
+  <div class="tarjeta"><h2>👨‍👩‍👧 Otros familiares que se mudan</h2>${CP.fam.map((f, j) => `<div class="form" style="margin-bottom:16px">
+    <label class="campo"><span>Nombre completo</span><input type="text" autocomplete="off" value="${esc(f.nombre)}" data-cp="fam.${j}.nombre"></label>
+    <label class="campo"><span>Parentesco (ej.: su hija)</span><input type="text" value="${esc(f.parentesco)}" data-cp="fam.${j}.parentesco"></label>
+    <label class="campo"><span>Privilegios (opcional)</span><input type="text" value="${esc(f.privilegios)}" data-cp="fam.${j}.privilegios"></label>
+    <div><button class="btn rojo peq" data-cp-accion="quitar" data-valor="${j}">Quitar</button></div></div>`).join('')}
+    <button class="btn sec peq" data-cp-accion="familiar">➕ Añadir familiar</button></div>
+  <div class="tarjeta"><h2>🏛️ Mi congregación y firmantes</h2><p class="suave peq">Se recuerdan en este navegador para la próxima carta.</p><div class="form">
+    ${firm('Nombre de la congregación', 'congregacion', D.congregacion.nombre || '')}${firm('Dirección', 'direccion')}${firm('Correo', 'correo')}${firm('Coordinador', 'coordinador')}${firm('Superintendente de servicio', 'servicio')}${firm('Secretario', 'secretario')}</div></div>
+  <div class="acciones"><button class="btn" data-cp-accion="redactar">✍️ Redactar carta</button><button class="btn gris" data-cp-accion="nueva">🧹 Empezar una carta nueva</button></div>`;
+};
+
+document.addEventListener('input', ev => {
+  const el = ev.target;
+  if (el.dataset.cpFijo) { CPF[el.dataset.cpFijo] = el.value; try { localStorage.setItem(CLAVE_CARTAS, JSON.stringify(CPF)); } catch (e) { } return; }
+  if (!el.dataset.cp) return;
+  const ruta = el.dataset.cp.split('.'), k = ruta.pop();
+  ruta.reduce((o, p) => o[p], CP)[k] = el.type === 'checkbox' ? el.checked : el.value;
+  if (k === 'otros') { const i = +ruta[1]; $(`[data-cp-rec="${i}"]`).classList.toggle('oculto', !cpTiene(CP.p[i], cpMujer(i))); }
+});
+document.addEventListener('change', ev => {
+  const el = ev.target;
+  if (el.dataset.cpPriv !== undefined) {
+    const x = CP.p[+el.dataset.cpPriv];
+    x.priv = x.priv.filter(p => p !== el.value && !(el.checked && ['anciano', 'siervo'].includes(el.value) && ['anciano', 'siervo'].includes(p)));
+    if (el.checked) x.priv.push(el.value);
+    return render();
+  }
+  if (el.hasAttribute('data-cp-pintar')) render();
+});
+document.addEventListener('toggle', ev => { const k = ev.target.dataset && ev.target.dataset.cpDet; if (k) CP.abiertos[k] = ev.target.open; }, true);
+document.addEventListener('click', async ev => {
+  const chip = ev.target.closest('[data-cp-chip]');
+  if (chip) {
+    const [i, k] = chip.dataset.cpChip.split('.'), a = CP.p[i][k], j = a.indexOf(chip.dataset.valor);
+    if (j < 0) a.push(chip.dataset.valor); else a.splice(j, 1);
+    return render();
+  }
+  const b = ev.target.closest('[data-cp-accion]'); if (!b) return;
+  switch (b.dataset.cpAccion) {
+    case 'familiar': CP.fam.push({ nombre: '', parentesco: '', privilegios: '' }); return render();
+    case 'quitar': CP.fam.splice(+b.dataset.valor, 1); return render();
+    case 'nueva': if (confirm('¿Borrar los datos de esta carta?')) { CP = cpNueva(); render(); window.scrollTo(0, 0); } return;
+    case 'volver': if (confirm('Si vuelves a redactar la carta, se perderán los retoques que hayas hecho en el texto. ¿Volver?')) { CP.texto = ''; render(); } return;
+    case 'redactar': {
+      const f = cpFaltan();
+      if (f.length) return alert('Faltan datos:\n\n• ' + f.join('\n• '));
+      CP.texto = cpTexto(); render(); window.scrollTo(0, 0); return;
+    }
+    case 'copiar':
+      try { await navigator.clipboard.writeText(CP.texto); toast('✓ Copiada'); } catch (e) { alert('No se ha podido copiar. Selecciona el texto y cópialo a mano.'); }
+      return;
+    case 'pdf':
+      try { mostrarPDF(await cpPDF(), 'Carta de presentación.pdf'); } catch (e) { alert('❌ No se ha podido crear el PDF: ' + e.message); }
+  }
+});
+
+// ============================================================
 // Eventos (delegados)
 // ============================================================
 function moverMes(prop, paso) { E[prop] = sumarMeses(E[prop], paso); render(); }
@@ -2071,7 +2321,7 @@ document.addEventListener('click', async ev => {
       return;
     }
     case 'borrar-todo':
-      if (confirm('¿Borrar TODOS los datos de este navegador?') && confirm('¿Seguro? Esto no se puede deshacer.')) { D = datosVacios(); guardar(); localStorage.removeItem(CLAVE_CONT); bdDoc('clear').catch(() => { }); CONT.d = { cuota: '96', saldoMaximo: '', dropbox: '', meses: {} }; ir('inicio'); render(); }
+      if (confirm('¿Borrar TODOS los datos de este navegador?') && confirm('¿Seguro? Esto no se puede deshacer.')) { D = datosVacios(); guardar(); localStorage.removeItem(CLAVE_CONT); localStorage.removeItem(CLAVE_CARTAS); CP = cpNueva(); for (const k in CPF) CPF[k] = ''; bdDoc('clear').catch(() => { }); CONT.d = { cuota: '96', saldoMaximo: '', dropbox: '', meses: {} }; ir('inicio'); render(); }
       return;
   }
 });
